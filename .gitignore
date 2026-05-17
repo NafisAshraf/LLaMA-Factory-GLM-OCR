@@ -185,3 +185,4 @@ predictions_score.json
 # GLM-OCR: machine-specific dataset symlinks (do not commit)
 data/my_ocr_dataset.json
 data/data/
+.github/
