@@ -1,3 +1,78 @@
+# NafisAshraf/LLaMA-Factory-GLM-OCR
+
+> **Patched fork of [hiyouga/LLaMA-Factory](https://github.com/hiyouga/LLaMA-Factory) for fine-tuning [zai-org/GLM-OCR](https://huggingface.co/zai-org/GLM-OCR) on OCR datasets.**
+>
+> If you are an AI agent or developer setting up the next training run, **start here and read this section carefully before doing anything else.**
+
+---
+
+## FOR AGENTS: Quick-Start Summary
+
+**What this repo is:** LLaMA-Factory with two patches baked in that are required to train GLM-OCR without errors and without 3-hour tokenization hangs. Clone this instead of the upstream repo.
+
+**Full step-by-step guide:** [`examples/glm_ocr/README.md`](examples/glm_ocr/README.md) — covers setup, dataset format, image prep, launch, monitoring, and HuggingFace upload.
+
+### Completed training runs (do not repeat these)
+
+| Run | Frozen layers | HuggingFace model | Notes |
+|-----|---------------|-------------------|-------|
+| 1 | Vision tower + projector | [`NafisAshraf/GLM-OCR-finetuned-vision-frozen`](https://huggingface.co/NafisAshraf/GLM-OCR-finetuned-vision-frozen) | 1 epoch, loss 0.83→0.037 |
+| 2 | None (full SFT) | [`NafisAshraf/GLM-OCR-finetuned-all-layers`](https://huggingface.co/NafisAshraf/GLM-OCR-finetuned-all-layers) | 1 epoch, loss 0.83→~0.04 |
+
+Both used: 100k OCR line images, A100 80GB SXM4, batch 64 (16×4 grad accum), lr 1e-5, cosine schedule, 1563 steps.
+
+### Patches in this repo (already applied — do not re-apply)
+
+**1. `src/llamafactory/data/mm_plugin.py` — `_IMAGE_GRID_THW_CACHE`**
+Caches `image_grid_thw` by `(width, height)` so the full image processor is only called once per unique image size during tokenization. On a 100k dataset of same-size images this cuts tokenization from ~3 hours to ~3 minutes.
+
+**2. `examples/glm_ocr/setup_env.sh` — `flash_attention.py` s_aux None guard**
+In transformers 5.6.0, `flash_attention.py` calls `s_aux.to(query.dtype)` unconditionally; with GLM-OCR `s_aux` is `None` by default, causing `AttributeError`. The setup script patches this automatically on the target machine (it modifies the installed transformers package, so it must be run on each new environment).
+
+### Critical environment requirements
+
+| Requirement | Value | Why |
+|-------------|-------|-----|
+| transformers | `==5.6.0` | GLM-OCR natively supported; do NOT upgrade |
+| `DISABLE_VERSION_CHECK=1` | always set | LLaMA-Factory 0.9.5.dev0 version check fails |
+| `OMP_NUM_THREADS=4` | always set | 256-core machines spawn 2048 threads otherwise; stalls tokenization |
+| Images in `/dev/shm` | required | Network FS (MooseFS/NFS) adds 320ms per file open; 100k images = 9h tokenization |
+| `bash examples/glm_ocr/setup_env.sh` | run once per new machine | Patches `flash_attention.py` in the installed transformers |
+
+### Key file locations
+
+```
+examples/glm_ocr/
+├── README.md                    ← FULL GUIDE (read this for any training run)
+├── glm_ocr_full_sft_a100.yaml   ← training config (edit freeze_* and output_dir per run)
+├── setup_env.sh                 ← run once per new environment
+└── run_training.sh              ← launch training
+
+src/llamafactory/data/
+└── mm_plugin.py                 ← patched with _IMAGE_GRID_THW_CACHE
+
+data/
+├── dataset_info.json            ← my_ocr_dataset entry registered here
+├── my_ocr_dataset.json          ← MACHINE-SPECIFIC symlink (gitignored, must be created)
+└── data/images/                 ← MACHINE-SPECIFIC symlink → /dev/shm/ocr_images (gitignored)
+```
+
+### Setup on a new machine (3 commands)
+
+```bash
+git clone https://github.com/NafisAshraf/LLaMA-Factory-GLM-OCR.git
+cd LLaMA-Factory-GLM-OCR
+bash examples/glm_ocr/setup_env.sh
+```
+
+Then follow [`examples/glm_ocr/README.md`](examples/glm_ocr/README.md) for dataset prep and training.
+
+---
+
+## Upstream LLaMA-Factory (original README below)
+
+---
+
 ![# LLaMA Factory](assets/logo.png)
 
 [![GitHub Repo stars](https://img.shields.io/github/stars/hiyouga/LLaMA-Factory?style=social)](https://github.com/hiyouga/LLaMA-Factory/stargazers)
